@@ -1,6 +1,5 @@
 const sample = "Марине Ивановой счёт: 2 худи по 3500 и доставка 500, скидка 10%, оплатить до пятницы, в описании заказ 184";
 const log = document.querySelector("#log");
-const tools = document.querySelector("#tools");
 const message = document.querySelector("#message");
 let conversationId = sessionStorage.getItem("kassir-id") || null;
 
@@ -45,7 +44,6 @@ async function send(text) {
     add("bot", data.reply);
     renderDraft(data.draft);
     renderInvoice(data.invoice);
-    renderTools(data.tools);
 }
 
 function add(role, text) {
@@ -85,21 +83,6 @@ function renderInvoice(invoice) {
     document.querySelector("#invoice-body").innerHTML = "<p>" + escapeHtml(invoice.id) + " · " + escapeHtml(state)
         + "</p><p class=\"sum\">" + escapeHtml(invoice.amount) + "</p><a class=\"link\" href=\""
         + escapeHtml(invoice.url) + "\">Открыть ссылку для покупателя</a>";
-}
-
-function renderTools(calls) {
-    tools.replaceChildren();
-    if (!calls || calls.length === 0) {
-        const empty = document.createElement("li");
-        empty.textContent = "Пока нет";
-        tools.append(empty);
-        return;
-    }
-    for (const call of calls) {
-        const item = document.createElement("li");
-        item.textContent = call.name + " · " + call.source + " — " + call.summary;
-        tools.append(item);
-    }
 }
 
 function escapeHtml(value) {

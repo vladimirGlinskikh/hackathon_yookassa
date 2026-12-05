@@ -51,9 +51,7 @@ h2 { font-size: 22px; }
 
 aside { display: grid; gap: 14px; align-content: start; }
 
-#log, #tools { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-
-#log { min-height: 220px; }
+#log { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; min-height: 220px; }
 
 .bubble { padding: 10px 12px; border-radius: 12px; white-space: pre-wrap; }
 .bubble.user { background: #efe4d2; }
