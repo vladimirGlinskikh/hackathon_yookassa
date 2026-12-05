@@ -96,6 +96,28 @@ class KassirScenarioTest {
         assertTrue(Confirmation.confirms("Подтверждаю, выставляй счёт"));
     }
 
+    @Test
+    void naturalPhraseWithoutTemplateBecomesDraft() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-05T09:00:00Z"), ZONE);
+        ToolTrace trace = new ToolTrace();
+        DemoYooKassaPort port = new DemoYooKassaPort(trace, clock);
+        InvoiceService invoices = new InvoiceService(
+                new OrderParser(clock, ZONE, "RUB"),
+                new MemoryInvoiceLedger(),
+                port,
+                new ConversationBook(),
+                clock,
+                ZONE
+        );
+        String draft = turn(invoices, new RulesBrain(invoices), trace, "vladlen",
+                "Владлену Миленкову ботинки за 5900, оплатить до пятницы");
+        assertTrue(draft.contains("Владлен Миленков"), draft);
+        assertTrue(draft.contains("Ботинки"), draft);
+        assertTrue(draft.contains(MoneyText.rubles(new BigDecimal("5900.00"))), draft);
+        assertTrue(draft.contains("11 декабря 2026"), draft);
+        assertEquals(0, port.createInvoiceCalls());
+    }
+
     private static String turn(InvoiceService invoices, RulesBrain brain, ToolTrace trace, String id, String message) {
         boolean force = Confirmation.overrides(message);
         boolean confirm = !Confirmation.cancels(message) && (force || Confirmation.confirms(message));

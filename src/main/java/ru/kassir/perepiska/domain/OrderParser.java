@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -42,8 +43,9 @@ public final class OrderParser {
         }
     }
 
+    private static final int DEFAULT_DUE_DAYS = 7;
     private static final Pattern ORDER_HEAD = Pattern.compile(
-            "(?ius)^\\s*(.+?)\\s+сч[её]т(?=\\s|:|$)\\s*[:\\-—]?\\s*(.*)$");
+            "(?ius)^\\s*(?:для\\s+)?(.+?)\\s+сч[её]т(?=\\s|:|$)\\s*[:\\-—]?\\s*(.*)$");
     private static final Pattern DISCOUNT = Pattern.compile(
             "(?iu)скидк\\p{L}*\\s+(\\d+(?:[.,]\\d+)?)\\s*(?:%|процент\\p{L}*)");
     private static final Pattern DELIVERY = Pattern.compile(
@@ -51,11 +53,20 @@ public final class OrderParser {
     private static final Pattern ORDER_NOTE = Pattern.compile(
             "(?iu)заказ\\p{L}*\\s+№?\\s*([0-9A-Za-zА-Яа-яЁё-]{1,32})");
     private static final Pattern DUE = Pattern.compile(
-            "(?iu)оплатить\\s+до\\s+([^,.;]+)");
-    private static final Pattern ITEM = Pattern.compile(
-            "(?iu)(\\d+(?:[.,]\\d+)?)\\s+([\\p{L}][^\\d,]{0,60}?)\\s+по\\s+(\\d+(?:[.,]\\d+)?)");
+            "(?iu)(?:оплатить\\s+до|срок(?:\\s+оплаты)?\\s+до|срок(?:\\s+оплаты)?|(?<![\\p{L}])до)\\s+([^,.;]+)");
+    private static final Pattern ITEM_QTY_PRICE = Pattern.compile(
+            "(?iu)(\\d+(?:[.,]\\d+)?)\\s+([\\p{L}][\\p{L}\\s-]{0,40}?)\\s+(?:по\\s+цене|стоимостью|по|за)\\s+(\\d+(?:[.,]\\d+)?)");
+    private static final Pattern ITEM_PRICE = Pattern.compile(
+            "(?iu)([\\p{L}][\\p{L}\\s-]{0,40}?)\\s+(?:по\\s+цене|стоимостью|по|за)\\s+(\\d+(?:[.,]\\d+)?)");
+    private static final Pattern ITEM_BARE_PRICE = Pattern.compile(
+            "(?iu)(?:(\\d+)\\s+)?([\\p{L}][\\p{L}\\s-]{0,40}?)\\s+(\\d+(?:[.,]\\d+)?)\\s*(?:руб(?:л\\p{L}*)?|₽)");
     private static final Pattern SIMPLE_PAYMENT = Pattern.compile(
             "(?iu)ссылк\\p{L}*\\s+на\\s+оплату\\s+(\\d+(?:[.,]\\d+)?)(?:\\s*,?\\s*описани\\p{L}*\\s+(.+))?$");
+    private static final Pattern STATUS_BODY = Pattern.compile(
+            "(?iu)^(оплатил\\p{L}*\\??|статус\\b.*|не оплачен\\p{L}.*|какие оплат.*|платежи за сегодня.*|возврат.*)$");
+    private static final Set<String> NOT_PERSON = Set.of(
+            "какие", "какой", "какая", "покажи", "список", "ссылку", "ссылка", "возврат", "возвраты",
+            "платежи", "оплаты", "статус", "счёт", "счет", "худи", "ботинки", "доставка", "скидка");
 
     private final Clock clock;
     private final ZoneId zone;
@@ -68,7 +79,7 @@ public final class OrderParser {
     }
 
     public boolean looksLikeOrder(String text) {
-        return ORDER_HEAD.matcher(normalizeSpaces(text)).find();
+        return splitHead(normalizeSpaces(text)) != null;
     }
 
     public Optional<SimplePayment> simplePayment(String text) {
@@ -86,16 +97,16 @@ public final class OrderParser {
     public ParsedOrder parse(String text) {
         List<String> problems = new ArrayList<>();
         String source = normalizeSpaces(text);
-        Matcher head = ORDER_HEAD.matcher(source);
-        if (!head.find()) {
-            problems.add("Начните с покупателя и слова «счёт». Например: Марине Ивановой счёт: 2 худи по 3500.");
+        Head head = splitHead(source);
+        if (head == null) {
+            problems.add("Начните с покупателя и товара с ценой. Например: Владлену Миленкову ботинки за 5900.");
             return empty(problems);
         }
-        String customer = CustomerNames.toNominative(head.group(1));
+        String customer = CustomerNames.toNominative(head.customerRaw());
         if (customer.isBlank()) {
             problems.add("Не вижу имени покупателя.");
         }
-        String body = head.group(2) == null ? "" : head.group(2);
+        String body = head.body();
 
         BigDecimal discount = BigDecimal.ZERO;
         DiscountScope scope = DiscountScope.GOODS;
@@ -124,7 +135,7 @@ public final class OrderParser {
         String duePhrase = null;
         Matcher due = DUE.matcher(body);
         if (due.find()) {
-            duePhrase = due.group(1).trim();
+            duePhrase = due.group(1).trim().replaceAll("[.]+$", "");
             body = cut(body, due.start(), due.end());
         }
 
@@ -136,33 +147,28 @@ public final class OrderParser {
         }
 
         List<RawLine> lines = new ArrayList<>();
-        Matcher items = ITEM.matcher(body);
-        while (items.find()) {
-            int quantity = MoneyText.parse(items.group(1)).intValue();
-            if (quantity <= 0) {
-                problems.add("Количество должно быть больше нуля.");
-            }
-            String title = capitalize(items.group(2).replaceAll("(?iu)^и\\s+", "").trim());
-            lines.add(new RawLine(title, quantity, MoneyText.parse(items.group(3)), LineKind.GOODS));
-        }
+        body = collectItems(ITEM_QTY_PRICE, body, lines, problems, true);
+        body = collectItems(ITEM_PRICE, body, lines, problems, false);
+        collectItems(ITEM_BARE_PRICE, body, lines, problems, true);
         if (delivery != null) {
             lines.add(delivery);
         }
         if (lines.isEmpty()) {
-            problems.add("Не вижу позиций. Нужна форма «2 худи по 3500».");
+            problems.add("Не вижу товар и цену. Напишите «ботинки за 5900» или «2 худи по 3500».");
         }
 
+        LocalDate today = LocalDate.now(clock.withZone(zone));
         LocalDate dueDate = null;
         Instant expiresAt = null;
         if (duePhrase == null) {
-            problems.add("Не вижу срок. Добавьте «оплатить до пятницы» или дату.");
+            dueDate = today.plusDays(DEFAULT_DUE_DAYS);
+            expiresAt = DueDateResolver.endOfDay(dueDate, zone);
         } else {
             Optional<LocalDate> resolved = DueDateResolver.resolve(duePhrase, clock, zone);
             if (resolved.isEmpty()) {
                 problems.add("Не понял срок «" + duePhrase + "».");
             } else {
                 dueDate = resolved.get();
-                LocalDate today = LocalDate.now(clock.withZone(zone));
                 if (dueDate.isBefore(today)) {
                     problems.add("Срок оплаты уже прошёл.");
                 } else if (dueDate.isAfter(today.plusDays(30))) {
@@ -193,6 +199,138 @@ public final class OrderParser {
                 description,
                 List.copyOf(problems)
         );
+    }
+
+    private record Head(String customerRaw, String body) {
+    }
+
+    private static Head splitHead(String source) {
+        Matcher invoice = ORDER_HEAD.matcher(source);
+        if (invoice.find()) {
+            return new Head(invoice.group(1).trim(), invoice.group(2) == null ? "" : invoice.group(2).trim());
+        }
+        String[] tokens = source.split("\\s+");
+        int nameWords = nameWordCount(tokens);
+        if (nameWords == 0 || nameWords >= tokens.length) {
+            return null;
+        }
+        String raw = String.join(" ", java.util.Arrays.copyOfRange(tokens, 0, nameWords));
+        String rest = String.join(" ", java.util.Arrays.copyOfRange(tokens, nameWords, tokens.length));
+        if (STATUS_BODY.matcher(rest).matches() || !personLike(raw)) {
+            return null;
+        }
+        return new Head(raw, rest);
+    }
+
+    private static int nameWordCount(String[] tokens) {
+        int count = 0;
+        int limit = Math.min(tokens.length, 3);
+        for (int i = 0; i < limit; i++) {
+            String token = tokens[i];
+            String lower = token.toLowerCase(Locale.forLanguageTag("ru")).replace('ё', 'е');
+            if (!letterHyphen(token) || NOT_PERSON.contains(lower)) {
+                break;
+            }
+            if (i == 2 && !patronymic(lower)) {
+                break;
+            }
+            count++;
+        }
+        return count;
+    }
+
+    private static boolean letterHyphen(String token) {
+        if (token.length() < 2) {
+            return false;
+        }
+        for (int i = 0; i < token.length(); i++) {
+            char ch = token.charAt(i);
+            if (!Character.isLetter(ch) && ch != '-') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean patronymic(String lower) {
+        return lower.endsWith("ичу") || lower.endsWith("вне") || lower.endsWith("овичу") || lower.endsWith("евичу");
+    }
+
+    private static boolean personLike(String raw) {
+        String[] parts = raw.split("\\s+");
+        if (parts.length == 0 || parts.length > 3) {
+            return false;
+        }
+        for (String part : parts) {
+            if (part.length() < 2) {
+                return false;
+            }
+            String lower = part.toLowerCase(Locale.forLanguageTag("ru")).replace('ё', 'е');
+            if (NOT_PERSON.contains(lower)) {
+                return false;
+            }
+            for (int i = 0; i < part.length(); i++) {
+                char ch = part.charAt(i);
+                if (!Character.isLetter(ch) && ch != '-') {
+                    return false;
+                }
+            }
+        }
+        if (parts.length == 1) {
+            String token = parts[0].toLowerCase(Locale.forLanguageTag("ru")).replace('ё', 'е');
+            return token.endsWith("у") || token.endsWith("е") || token.endsWith("ой")
+                    || token.endsWith("ии") || token.endsWith("ею") || token.endsWith("ию");
+        }
+        return true;
+    }
+
+    private String collectItems(Pattern pattern, String body, List<RawLine> lines, List<String> problems,
+                                boolean quantityFirst) {
+        Matcher items = pattern.matcher(body);
+        List<int[]> spans = new ArrayList<>();
+        while (items.find()) {
+            String qtyRaw;
+            String titleRaw;
+            String priceRaw;
+            if (quantityFirst) {
+                qtyRaw = items.group(1);
+                titleRaw = items.group(2);
+                priceRaw = items.group(3);
+            } else {
+                qtyRaw = "1";
+                titleRaw = items.group(1);
+                priceRaw = items.group(2);
+            }
+            if (qtyRaw == null || qtyRaw.isBlank()) {
+                qtyRaw = "1";
+            }
+            int quantity = MoneyText.parse(qtyRaw).intValue();
+            if (quantity <= 0) {
+                problems.add("Количество должно быть больше нуля.");
+                spans.add(new int[] {items.start(), items.end()});
+                continue;
+            }
+            String title = cleanTitle(titleRaw);
+            if (title.isBlank() || title.equalsIgnoreCase("Доставка")) {
+                continue;
+            }
+            lines.add(new RawLine(title, quantity, MoneyText.parse(priceRaw), LineKind.GOODS));
+            spans.add(new int[] {items.start(), items.end()});
+        }
+        return cutSpans(body, spans);
+    }
+
+    private static String cleanTitle(String raw) {
+        String title = raw.replaceAll("(?iu)^и\\s+", "").replaceAll("[,:;]+$", "").trim();
+        return capitalize(title);
+    }
+
+    private static String cutSpans(String body, List<int[]> spans) {
+        String result = body;
+        for (int i = spans.size() - 1; i >= 0; i--) {
+            result = cut(result, spans.get(i)[0], spans.get(i)[1]);
+        }
+        return result;
     }
 
     private ParsedOrder empty(List<String> problems) {
