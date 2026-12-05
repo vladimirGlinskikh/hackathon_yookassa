@@ -106,7 +106,7 @@ public final class DemoYooKassaPort implements YooKassaPort {
         List<PaymentView> found = payments.values().stream()
                 .filter(payment -> !payment.createdAt().isBefore(from) && !payment.createdAt().isAfter(to))
                 .toList();
-        trace.add("get_payments_list", "mcp-demo", "Платежей за период: " + found.size());
+        trace.add("get_payments", "mcp-demo", "Платежей за период: " + found.size());
         return found;
     }
 
@@ -123,7 +123,7 @@ public final class DemoYooKassaPort implements YooKassaPort {
     @Override
     public List<RefundView> listRefunds(Instant from, Instant to) {
         List<RefundView> found = new ArrayList<>(refunds.values());
-        trace.add("get_refunds_list", "mcp-demo", "Возвратов за период: " + found.size());
+        trace.add("get_refunds", "mcp-demo", "Возвратов за период: " + found.size());
         return found.stream()
                 .filter(refund -> !refund.createdAt().isBefore(from) && !refund.createdAt().isAfter(to))
                 .toList();

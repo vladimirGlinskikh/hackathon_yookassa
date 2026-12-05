@@ -48,7 +48,7 @@ class KassirApplicationTest {
         HttpResponse<String> draft = http.send(chat, HttpResponse.BodyHandlers.ofString());
         assertEquals(200, draft.statusCode());
         assertTrue(draft.body().contains("Марина Иванова"));
-        assertTrue(draft.body().contains("get_payments_list"));
+        assertTrue(draft.body().contains("get_payments"));
         assertTrue(draft.body().contains("800"));
     }
 

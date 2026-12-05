@@ -19,6 +19,8 @@ public final class ConversationBook {
         private String issuedFingerprint;
         private boolean armed;
         private boolean issuedThisTurn;
+        private boolean issueAttemptedThisTurn;
+        private String issueMessageThisTurn;
         private final List<String[]> history = new ArrayList<>();
 
         private Conversation(String id) {
@@ -53,6 +55,14 @@ public final class ConversationBook {
             return issuedThisTurn;
         }
 
+        public synchronized boolean issueAttemptedThisTurn() {
+            return issueAttemptedThisTurn;
+        }
+
+        public synchronized String issueMessageThisTurn() {
+            return issueMessageThisTurn;
+        }
+
         public synchronized String issuedFingerprint() {
             return issuedFingerprint;
         }
@@ -69,6 +79,13 @@ public final class ConversationBook {
 
         synchronized void beginTurn() {
             this.issuedThisTurn = false;
+            this.issueAttemptedThisTurn = false;
+            this.issueMessageThisTurn = null;
+        }
+
+        synchronized void noteIssueAttempt(String message) {
+            this.issueAttemptedThisTurn = true;
+            this.issueMessageThisTurn = message;
         }
 
         synchronized void issued(IssuedInvoice invoice, String fingerprint) {

@@ -46,7 +46,7 @@ spring:
           connections:
             yookassa:
               url: ${YOOKASSA_MCP_URL:https://mcp.yookassa.ru}
-              endpoint: ${YOOKASSA_MCP_ENDPOINT:/mcp}
+              endpoint: ${YOOKASSA_MCP_ENDPOINT:/}
 
 kassir:
   shop-name: ${SHOP_NAME:Мастерская «Север»}

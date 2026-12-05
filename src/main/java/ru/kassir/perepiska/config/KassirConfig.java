@@ -13,6 +13,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -49,13 +50,38 @@ public class KassirConfig {
     }
 
     @Bean
-    YooKassaPort yooKassaPort(ShopProperties shop, ToolTrace trace, Clock clock, ObjectProvider<McpSyncClient> clients) {
+    YooKassaPort yooKassaPort(ShopProperties shop, ToolTrace trace, Clock clock,
+                              ObjectProvider<List<McpSyncClient>> clientLists, ApplicationContext context) {
         if (shop.live()) {
-            List<McpSyncClient> list = new ArrayList<>();
-            clients.orderedStream().forEach(list::add);
+            List<McpSyncClient> list = mcpClients(clientLists, context);
+            if (list.isEmpty()) {
+                throw new IllegalStateException(
+                        "Режим live, а клиент MCP ЮKassa не создан. Нужны YOOKASSA_MCP_ENABLED=true и токен.");
+            }
             return new McpYooKassaPort(list, trace, JsonMapper.builder().build());
         }
         return new DemoYooKassaPort(trace, clock);
+    }
+
+    /**
+     * Автоконфигурация Spring AI кладёт клиентов в один бин {@code List<McpSyncClient>},
+     * а не в отдельные бины. Поиск по {@code McpSyncClient} поэтому всегда пустой.
+     */
+    private static List<McpSyncClient> mcpClients(ObjectProvider<List<McpSyncClient>> clientLists,
+                                                  ApplicationContext context) {
+        List<McpSyncClient> list = new ArrayList<>();
+        clientLists.orderedStream().forEach(list::addAll);
+        if (list.isEmpty() && context.containsBean("mcpSyncClients")) {
+            Object bean = context.getBean("mcpSyncClients");
+            if (bean instanceof List<?> raw) {
+                for (Object item : raw) {
+                    if (item instanceof McpSyncClient client) {
+                        list.add(client);
+                    }
+                }
+            }
+        }
+        return list;
     }
 
     @Bean

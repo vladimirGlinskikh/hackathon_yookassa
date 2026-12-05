@@ -77,7 +77,7 @@ public final class McpYooKassaPort implements YooKassaPort {
 
     @Override
     public List<PaymentView> listPayments(Instant from, Instant to) {
-        JsonNode node = call("get_payments_list", Map.of(
+        JsonNode node = call("get_payments", Map.of(
                 "created_at_gte", DueDateResolver.isoUtc(from),
                 "created_at_lte", DueDateResolver.isoUtc(to),
                 "limit", 100
@@ -86,7 +86,7 @@ public final class McpYooKassaPort implements YooKassaPort {
         for (JsonNode item : items(node)) {
             views.add(payment(item, parseInstant(item.path("created_at").asText(null))));
         }
-        trace.add("get_payments_list", "mcp", "Платежей в ответе: " + views.size());
+        trace.add("get_payments", "mcp", "Платежей в ответе: " + views.size());
         return views;
     }
 
@@ -97,7 +97,7 @@ public final class McpYooKassaPort implements YooKassaPort {
 
     @Override
     public List<RefundView> listRefunds(Instant from, Instant to) {
-        JsonNode node = call("get_refunds_list", Map.of(
+        JsonNode node = call("get_refunds", Map.of(
                 "created_at_gte", DueDateResolver.isoUtc(from),
                 "created_at_lte", DueDateResolver.isoUtc(to),
                 "limit", 100
@@ -106,7 +106,7 @@ public final class McpYooKassaPort implements YooKassaPort {
         for (JsonNode item : items(node)) {
             views.add(refund(item));
         }
-        trace.add("get_refunds_list", "mcp", "Возвратов в ответе: " + views.size());
+        trace.add("get_refunds", "mcp", "Возвратов в ответе: " + views.size());
         return views;
     }
 
@@ -128,7 +128,7 @@ public final class McpYooKassaPort implements YooKassaPort {
                 ? json.valueToTree(result.structuredContent())
                 : read(text);
         if (!name.startsWith("get_") || name.equals("get_invoice") || name.equals("get_payment") || name.equals("get_refund")) {
-            if (!name.equals("get_payments_list") && !name.equals("get_refunds_list")) {
+            if (!name.equals("get_payments") && !name.equals("get_refunds")) {
                 trace.add(name, "mcp", shorten(text));
             }
         }

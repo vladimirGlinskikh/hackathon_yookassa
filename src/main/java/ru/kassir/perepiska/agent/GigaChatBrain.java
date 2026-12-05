@@ -66,12 +66,19 @@ public final class GigaChatBrain implements KassirBrain {
         }
         conversation = invoices.book().open(conversationId);
         if ((confirm || force) && conversation.draft() != null && !conversation.issuedThisTurn()) {
-            InvoiceService.IssueResult issued = invoices.issue(conversationId, force);
-            if (issued.invoice() == null || issued.invoice().url() == null || !reply.contains(issued.invoice().url())) {
-                reply = reply.isBlank() ? issued.message() : reply + "\n\n" + issued.message();
+            if (conversation.issueAttemptedThisTurn()) {
+                reply = conversation.issueMessageThisTurn();
+            } else {
+                InvoiceService.IssueResult issued = invoices.issue(conversationId, force);
+                if (!issued.ok()) {
+                    reply = issued.message();
+                } else if (issued.invoice() == null || issued.invoice().url() == null
+                        || !reply.contains(issued.invoice().url())) {
+                    reply = reply.isBlank() ? issued.message() : reply + "\n\n" + issued.message();
+                }
             }
         }
-        return reply.trim();
+        return reply == null ? "" : reply.trim();
     }
 
     private String system(ConversationBook.Conversation conversation, boolean confirm, boolean force) {
@@ -85,7 +92,7 @@ public final class GigaChatBrain implements KassirBrain {
                 Ты кассир магазина «%s». Продавец пишет обычным языком.
                 Суммы считает только инструмент. Не выдумывай суммы, сроки и ссылки.
                 propose_from_text разбирает заказ и сам проверяет, не было ли сегодня той же суммы этому покупателю. Счёт он не создаёт.
-                issue_current_draft и create_simple_payment вызывай только если в этом сообщении продавец подтвердил. Если инструмент отказал, повтори отказ и не обещай ссылку.
+                issue_current_draft и create_simple_payment вызывай только если в этом сообщении продавец подтвердил, и только один раз. Если инструмент отказал, выведи его текст как есть и не обещай ссылку.
                 list_open_invoices, list_payments_today, get_payment, list_refunds_today, get_refund — для вопросов про оплату и возвраты.
                 Возврат создать нельзя.
                 Покупатель платит сам по ссылке.

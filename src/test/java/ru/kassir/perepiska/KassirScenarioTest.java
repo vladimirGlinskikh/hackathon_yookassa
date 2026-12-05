@@ -47,7 +47,7 @@ class KassirScenarioTest {
         assertTrue(draft.contains(MoneyText.rubles(new BigDecimal("6800.00"))));
         assertTrue(draft.contains("11 декабря 2026"));
         assertTrue(draft.contains("заказ 184"));
-        assertTrue(trace.list().stream().anyMatch(call -> call.name().equals("get_payments_list")));
+        assertTrue(trace.list().stream().anyMatch(call -> call.name().equals("get_payments")));
         assertEquals(0, port.createInvoiceCalls());
 
         String issued = turn(invoices, brain, trace, id, "Подтверждаю, выставляй счёт");

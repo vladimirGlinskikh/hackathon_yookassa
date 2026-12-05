@@ -106,12 +106,70 @@ public class InvoiceService {
                     new YooKassaPort.InvoiceView(existing.externalId(), existing.status(), existing.url(),
                             existing.amount(), existing.currency(), existing.description(), existing.paymentStatus()));
         }
-        YooKassaPort.InvoiceView view = port.createInvoice(draft);
+        if (conversation.issueAttemptedThisTurn()) {
+            return new IssueResult(false, conversation.issueMessageThisTurn(), null);
+        }
+        YooKassaPort.InvoiceView view;
+        try {
+            view = port.createInvoice(draft);
+        } catch (RuntimeException ex) {
+            if (invoiceForbidden(ex)) {
+                return paymentInsteadOfInvoice(conversation, draft, force, ex);
+            }
+            return failed(conversation, "Счёт не создан. " + ex.getMessage());
+        }
         IssuedInvoice saved = save("INVOICE", draft.customerDisplay(), draft.customerNormalized(), view.id(),
                 view.amount(), view.currency(), view.description(), view.url(), view.status(), view.paymentStatus(),
                 force && !conversation.duplicates().isEmpty(), linesText(draft));
         conversation.issued(saved, draft.fingerprint());
         return new IssueResult(true, ReplyText.issued(view, port.supportsLocalPay()), view);
+    }
+
+    /**
+     * Часть магазинов принимает платежи через MCP, а счета запрещает: ответ
+     * «Transaction forbidden». Ссылка на оплату той же суммы всё равно нужна продавцу.
+     */
+    private IssueResult paymentInsteadOfInvoice(ConversationBook.Conversation conversation, InvoiceDraft draft,
+                                                 boolean force, RuntimeException invoiceError) {
+        YooKassaPort.PaymentView payment;
+        try {
+            payment = port.createPayment(draft.amount(), draft.currency(), draft.description());
+        } catch (RuntimeException payError) {
+            return failed(conversation, paymentRefusal(payError));
+        }
+        IssuedInvoice saved = save("PAYMENT", draft.customerDisplay(), draft.customerNormalized(), payment.id(),
+                payment.amount(), payment.currency(), payment.description(), payment.confirmationUrl(),
+                payment.status(), payment.status(), force && !conversation.duplicates().isEmpty(), linesText(draft));
+        conversation.issued(saved, draft.fingerprint());
+        String message = "ЮKassa счёт не выставила: " + invoiceError.getMessage()
+                + "\nВместо страницы счёта создана ссылка на оплату той же суммы. Корзина и срок на ней не появятся.\n"
+                + ReplyText.paymentLink(payment, port.supportsLocalPay());
+        return new IssueResult(true, message, null);
+    }
+
+    private IssueResult failed(ConversationBook.Conversation conversation, String message) {
+        conversation.noteIssueAttempt(message);
+        return new IssueResult(false, message, null);
+    }
+
+    /**
+     * Магазин ЖКХ требует объект payment_order в каждом платеже. MCP ЮKassa его не принимает,
+     * документация прямо исключает MCP из оплаты ЖКУ. Чужие реквизиты подставлять нельзя.
+     */
+    private static String paymentRefusal(RuntimeException payError) {
+        String pay = payError.getMessage() == null ? "" : payError.getMessage().toLowerCase(java.util.Locale.ROOT);
+        if (pay.contains("payment_order") || pay.contains("гис жкх") || pay.contains("платежн") || pay.contains("платёжн")) {
+            return "Счёт этому магазину ЮKassa не выставляет: создание счетов запрещено. "
+                    + "Ссылку на оплату той же суммы тоже не создал: магазин ждёт платежное поручение для ГИС ЖКХ, "
+                    + "а MCP ЮKassa такое поручение не передаёт. "
+                    + "Обычные платежи без поручения и счета включает менеджер ЮKassa.";
+        }
+        return "Счёт не создан: ЮKassa запретила счета. Ссылку на оплату тоже не создал. " + payError.getMessage();
+    }
+
+    private static boolean invoiceForbidden(RuntimeException ex) {
+        String text = ex.getMessage() == null ? "" : ex.getMessage().toLowerCase(java.util.Locale.ROOT);
+        return text.contains("forbidden");
     }
 
     public String cancel(String conversationId) {
@@ -159,7 +217,13 @@ public class InvoiceService {
 
     public String refundsToday() {
         ZonedDateTime start = LocalDate.now(clock.withZone(zone)).atStartOfDay(zone);
-        List<YooKassaPort.RefundView> refunds = port.listRefunds(start.toInstant(), start.plusDays(1).toInstant());
+        List<YooKassaPort.RefundView> refunds;
+        try {
+            refunds = port.listRefunds(start.toInstant(), start.plusDays(1).toInstant());
+        } catch (RuntimeException ex) {
+            return "Список возвратов ЮKassa не отдала: " + ex.getMessage()
+                    + " Создать возврат через MCP всё равно нельзя.";
+        }
         if (refunds.isEmpty()) {
             return "За сегодня возвратов нет. Создать возврат через MCP ЮKassa нельзя: сервер только показывает уже сделанные.";
         }

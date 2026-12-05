@@ -57,7 +57,12 @@ public class ChatController {
         trace.clear();
         TurnContext.open(conversation.id(), confirm, force);
         try {
-            String reply = brain.reply(conversation.id(), message, confirm, force);
+            String reply;
+            try {
+                reply = brain.reply(conversation.id(), message, confirm, force);
+            } catch (RuntimeException ex) {
+                reply = "Не получилось. " + ex.getMessage();
+            }
             ConversationBook.Conversation current = invoices.book().open(conversation.id());
             return new ChatResponse(
                     current.id(),
