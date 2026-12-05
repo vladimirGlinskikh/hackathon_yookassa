@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Кассир в переписке</title>
+    <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<main class="desk">
+    <header>
+        <p class="eyebrow" id="eyebrow">Кассир в переписке</p>
+        <h1 id="shop">Магазин</h1>
+        <p class="note" id="mode"></p>
+    </header>
+    <section class="chat" aria-label="Переписка">
+        <ol id="log"></ol>
+        <form id="composer">
+            <label for="message">Сообщение продавца</label>
+            <textarea id="message" rows="3" required placeholder="Марине Ивановой счёт: 2 худи по 3500 и доставка 500, скидка 10%, оплатить до пятницы, в описании заказ 184"></textarea>
+            <div class="row">
+                <button type="submit">Отправить</button>
+                <button type="button" id="sample">Пример Марины</button>
+            </div>
+        </form>
+    </section>
+    <aside>
+        <section id="draft" hidden>
+            <h2>Черновик</h2>
+            <div id="draft-body"></div>
+            <div class="row">
+                <button type="button" id="confirm">Подтверждаю</button>
+                <button type="button" id="override" hidden>Всё равно выставить</button>
+                <button type="button" id="cancel" class="quiet">Отмена</button>
+            </div>
+        </section>
+        <section id="invoice" hidden>
+            <h2>Счёт</h2>
+            <div id="invoice-body"></div>
+        </section>
+        <section>
+            <h2>Вызовы</h2>
+            <ol id="tools"></ol>
+        </section>
+    </aside>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

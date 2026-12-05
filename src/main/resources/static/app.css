@@ -1,0 +1,100 @@
+:root {
+    color-scheme: light;
+    --paper: #f3ecdf;
+    --panel: #fffaf3;
+    --ink: #241c16;
+    --muted: #6d6256;
+    --line: #e3d5c2;
+    --green: #0f6b4c;
+    --green-ink: #f4fff9;
+    --warn: #8a4b08;
+    --warn-bg: #fff1dc;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 17px/1.45 "Segoe UI", sans-serif;
+}
+
+.desk, .pay main {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 28px 20px 48px;
+}
+
+.desk {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(260px, 0.8fr);
+    gap: 22px;
+}
+
+header { grid-column: 1 / -1; }
+
+h1, h2 { font-family: Palatino, "Palatino Linotype", Georgia, serif; font-weight: 600; margin: 0 0 8px; }
+
+h1 { font-size: 40px; }
+
+h2 { font-size: 22px; }
+
+.eyebrow, .note { color: var(--muted); margin: 0 0 6px; }
+
+.chat, aside section, .pay main {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 16px;
+}
+
+aside { display: grid; gap: 14px; align-content: start; }
+
+#log, #tools { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+
+#log { min-height: 220px; }
+
+.bubble { padding: 10px 12px; border-radius: 12px; white-space: pre-wrap; }
+.bubble.user { background: #efe4d2; }
+.bubble.bot { background: #f7f1e7; border: 1px solid var(--line); }
+
+label { display: block; margin-bottom: 6px; color: var(--muted); }
+
+textarea {
+    width: 100%;
+    resize: vertical;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 12px;
+    font: inherit;
+    background: white;
+    color: inherit;
+}
+
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+button, .link {
+    border: 0;
+    border-radius: 999px;
+    padding: 10px 16px;
+    background: var(--green);
+    color: var(--green-ink);
+    font: inherit;
+    cursor: pointer;
+    text-decoration: none;
+    display: inline-block;
+}
+
+button.quiet { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+
+.warn { background: var(--warn-bg); color: var(--warn); padding: 8px 10px; border-radius: 10px; }
+
+.sum { font-size: 28px; margin: 8px 0; }
+
+.pay main { max-width: 520px; margin-top: 40px; }
+
+@media (max-width: 800px) {
+    .desk { grid-template-columns: 1fr; }
+    h1 { font-size: 32px; }
+}

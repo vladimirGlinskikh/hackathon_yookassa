@@ -1,0 +1,55 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: kassir-v-perepiske
+  datasource:
+    url: jdbc:h2:file:./data/kassir;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  h2:
+    console:
+      enabled: false
+  ai:
+    gigachat:
+      auth:
+        bearer:
+          api-key: ${GIGACHAT_API_KEY:}
+        scope: ${GIGACHAT_SCOPE:GIGACHAT_API_PERS}
+        unsafe-ssl: ${GIGACHAT_UNSAFE_SSL:false}
+        certs:
+          ca-certs: ${GIGACHAT_CA_CERTS:file:certs/russian_trusted_root_ca.cer}
+      chat:
+        options:
+          model: GigaChat-2-Max
+          temperature: 0.2
+          max-tokens: 1200
+      internal:
+        connect-timeout: 20s
+        read-timeout: 90s
+    mcp:
+      client:
+        enabled: ${YOOKASSA_MCP_ENABLED:false}
+        name: kassir-v-perepiske
+        version: 0.1.0
+        request-timeout: 30s
+        type: SYNC
+        toolcallback:
+          enabled: false
+        streamable-http:
+          connections:
+            yookassa:
+              url: ${YOOKASSA_MCP_URL:https://mcp.yookassa.ru}
+              endpoint: ${YOOKASSA_MCP_ENDPOINT:/mcp}
+
+kassir:
+  shop-name: ${SHOP_NAME:Мастерская «Север»}
+  timezone: ${SHOP_TIMEZONE:Europe/Moscow}
+  currency: RUB
+  yookassa-mode: ${YOOKASSA_MODE:demo}
