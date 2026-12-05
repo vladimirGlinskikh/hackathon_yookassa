@@ -88,6 +88,14 @@ button.quiet { background: transparent; color: var(--ink); border: 1px solid var
 
 .warn { background: var(--warn-bg); color: var(--warn); padding: 8px 10px; border-radius: 10px; }
 
+.ok {
+    background: #e7f6ee;
+    color: var(--green);
+    padding: 10px 12px;
+    border-radius: 10px;
+    margin: 10px 0 0;
+}
+
 .sum { font-size: 28px; margin: 8px 0; }
 
 .pay main { max-width: 520px; margin-top: 40px; }

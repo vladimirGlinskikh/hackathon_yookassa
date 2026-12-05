@@ -12,6 +12,8 @@ public interface InvoiceLedger {
 
     List<IssuedInvoice> all();
 
+    Optional<IssuedInvoice> findById(String id);
+
     Optional<IssuedInvoice> findByExternalId(String externalId);
 
     void updateStatus(String externalId, String status, String paymentStatus);

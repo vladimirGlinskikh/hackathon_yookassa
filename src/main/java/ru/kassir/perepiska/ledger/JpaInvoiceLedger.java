@@ -38,6 +38,12 @@ public class JpaInvoiceLedger implements InvoiceLedger {
 
     @Override
     @Transactional(readOnly = true)
+    public Optional<IssuedInvoice> findById(String id) {
+        return repository.findById(id).map(IssuedInvoiceEntity::toRecord);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<IssuedInvoice> findByExternalId(String externalId) {
         return repository.findByExternalId(externalId).map(IssuedInvoiceEntity::toRecord);
     }

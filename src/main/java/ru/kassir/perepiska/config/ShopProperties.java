@@ -12,6 +12,11 @@ public class ShopProperties {
      * demo — локальная страница оплаты. live — MCP ЮKassa.
      */
     private String yookassaMode = "demo";
+    /**
+     * Публичный адрес для кнопки «Вернуться на сайт» после оплаты ЮKassa.
+     * Пустой — берём адрес из текущего запроса.
+     */
+    private String publicUrl = "";
 
     public String shopName() {
         return shopName;
@@ -47,5 +52,13 @@ public class ShopProperties {
 
     public boolean live() {
         return "live".equalsIgnoreCase(yookassaMode);
+    }
+
+    public String publicUrl() {
+        return publicUrl;
+    }
+
+    public void setPublicUrl(String publicUrl) {
+        this.publicUrl = publicUrl;
     }
 }

@@ -2,6 +2,9 @@ package ru.kassir.perepiska.web;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
+
+import jakarta.servlet.http.HttpServletRequest;
 
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Controller;
@@ -10,6 +13,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import org.springframework.web.servlet.view.RedirectView;
 
 import ru.kassir.perepiska.agent.ConversationBook;
 import ru.kassir.perepiska.agent.InvoiceService;
@@ -47,7 +52,7 @@ public class ChatController {
 
     @PostMapping(value = "/api/chat", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     @ResponseBody
-    public ChatResponse chat(@RequestBody ChatRequest request) {
+    public ChatResponse chat(@RequestBody ChatRequest request, HttpServletRequest http) {
         String message = request.message() == null ? "" : request.message().trim();
         ConversationBook.Conversation conversation = invoices.book().open(request.conversationId());
         boolean cancel = Confirmation.cancels(message);
@@ -55,7 +60,7 @@ public class ChatController {
         boolean confirm = !cancel && (force || Confirmation.confirms(message));
         invoices.beginTurn(conversation.id(), confirm);
         trace.clear();
-        TurnContext.open(conversation.id(), confirm, force);
+        TurnContext.open(conversation.id(), confirm, force, origin(http));
         try {
             String reply;
             try {
@@ -81,8 +86,16 @@ public class ChatController {
 
     @GetMapping(value = "/pay/{id}", produces = MediaType.TEXT_HTML_VALUE)
     @ResponseBody
-    public String payPage(@PathVariable String id) {
+    public String payPage(@PathVariable String id, HttpServletRequest http) {
         YooKassaPort port = invoices.port();
+        var row = invoices.findIssued(id);
+        if (row.isPresent()) {
+            IssuedInvoice invoice = row.get();
+            if (port.supportsLocalPay()) {
+                return payHtml(invoice.externalId(), invoice.description(), invoice.amount(), invoice.status(), true);
+            }
+            return livePayHtml(id, invoice, invoices.checkoutUrl(invoice), origin(http));
+        }
         try {
             YooKassaPort.InvoiceView invoice = port.getInvoice(id);
             return payHtml(invoice.id(), invoice.description(), invoice.amount(), invoice.status(), port.supportsLocalPay());
@@ -96,14 +109,32 @@ public class ChatController {
         }
     }
 
-    @PostMapping(value = "/pay/{id}", produces = MediaType.TEXT_HTML_VALUE)
-    @ResponseBody
-    public String pay(@PathVariable String id) {
+    @PostMapping("/pay/{id}")
+    public RedirectView pay(@PathVariable String id) {
         if (!invoices.port().supportsLocalPay()) {
-            return payHtml(id, "Оплата на стороне ЮKassa", null, "live", false);
+            return new RedirectView("/paid/" + id, true);
         }
         invoices.port().markPaid(id);
-        return payPage(id);
+        return new RedirectView("/paid/" + id, true);
+    }
+
+    @GetMapping("/paid/{id}")
+    public RedirectView paidReturn(@PathVariable String id) {
+        invoices.paidInfo(id);
+        return new RedirectView("/?paid=" + id, true);
+    }
+
+    @GetMapping(value = "/api/paid/{id}", produces = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseBody
+    public PaidResponse paidStatus(@PathVariable String id) {
+        Optional<IssuedInvoice> row = invoices.paidInfo(id);
+        if (row.isEmpty()) {
+            return new PaidResponse(id, "missing", "", "", false);
+        }
+        IssuedInvoice invoice = row.get();
+        boolean ok = InvoiceService.paid(invoice.status(), invoice.paymentStatus());
+        return new PaidResponse(invoice.externalId(), invoice.status(), MoneyText.rubles(invoice.amount()),
+                invoice.description(), ok);
     }
 
     private static DraftResponse draftOf(InvoiceDraft draft, List<ru.kassir.perepiska.agent.DuplicateGuard.Hit> hits) {
@@ -125,6 +156,44 @@ public class ChatController {
         }
         return new InvoiceResponse(invoice.externalId(), invoice.url(), invoice.status(),
                 MoneyText.rubles(invoice.amount()), invoice.customerDisplay());
+    }
+
+    private String livePayHtml(String id, IssuedInvoice invoice, String checkout, String origin) {
+        String sum = MoneyText.rubles(invoice.amount());
+        boolean paid = "succeeded".equals(invoice.status()) || "succeeded".equals(invoice.paymentStatus());
+        if (paid) {
+            return payHtml(id, invoice.description(), invoice.amount(), "succeeded", false);
+        }
+        String yoo = checkout == null ? "" : checkout;
+        String back = origin.replaceAll("/$", "") + "/paid/" + id;
+        if (!yoo.isBlank()) {
+            String sep = yoo.contains("?") ? "&" : "?";
+            yoo = yoo + sep + "return_url=" + java.net.URLEncoder.encode(back, java.nio.charset.StandardCharsets.UTF_8);
+        }
+        return "<!DOCTYPE html>\n"
+                + "<html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+                + "<title>Оплата " + esc(id) + "</title>\n"
+                + "<link rel=\"stylesheet\" href=\"/app.css\"></head>\n"
+                + "<body class=\"pay\"><main>\n"
+                + "<p class=\"eyebrow\">" + esc(shop.shopName()) + "</p>\n"
+                + "<h1>" + esc(invoice.description()) + "</h1>\n"
+                + "<p class=\"sum\">" + esc(sum) + "</p>\n"
+                + "<p class=\"state\">ЮKassa откроется в новой вкладке. Эта страница останется здесь и покажет успех после оплаты.</p>\n"
+                + "<p><a class=\"link\" id=\"go\" href=\"" + esc(yoo) + "\" target=\"_blank\" rel=\"opener\">Оплатить в ЮKassa</a></p>\n"
+                + "<p><a href=\"/paid/" + esc(id) + "\">Вернуться на сайт</a></p>\n"
+                + "<script>\n"
+                + "const go = document.getElementById(\"go\");\n"
+                + "if (go && go.href) { window.open(go.href, \"yookassa-pay\"); }\n"
+                + "async function tick() {\n"
+                + "  try {\n"
+                + "    const data = await fetch(\"/api/paid/" + esc(id) + "\").then((r) => r.json());\n"
+                + "    if (data.paid) { location.replace(\"/paid/" + esc(id) + "\"); return; }\n"
+                + "  } catch (e) {}\n"
+                + "  setTimeout(tick, 2000);\n"
+                + "}\n"
+                + "tick();\n"
+                + "</script>\n"
+                + "</main></body></html>\n";
     }
 
     private String payHtml(String id, String description, BigDecimal amount, String status, boolean canPay) {
@@ -151,9 +220,17 @@ public class ChatController {
                 <p>%s</p>
                 <p class="state">%s</p>
                 %s
-                <p><a href="/">Вернуться к кассиру</a></p>
+                <p><a href="/paid/%s">Вернуться на сайт</a></p>
                 </main></body></html>
-                """.formatted(esc(id), esc(shop.shopName()), esc(description), esc(sum), esc(id), esc(state), action);
+                """.formatted(esc(id), esc(shop.shopName()), esc(description), esc(sum), esc(id), esc(state), action, esc(id));
+    }
+
+    private String origin(HttpServletRequest request) {
+        String configured = shop.publicUrl();
+        if (configured != null && !configured.isBlank()) {
+            return configured.replaceAll("/$", "");
+        }
+        return ServletUriComponentsBuilder.fromRequest(request).replacePath(null).replaceQuery(null).build().toUriString();
     }
 
     private static String esc(String value) {
@@ -181,5 +258,8 @@ public class ChatController {
 
     public record ChatResponse(String conversationId, String reply, String brain, String shopName, String mode,
                                DraftResponse draft, InvoiceResponse invoice, List<ToolTrace.Call> tools) {
+    }
+
+    public record PaidResponse(String id, String status, String amount, String description, boolean paid) {
     }
 }

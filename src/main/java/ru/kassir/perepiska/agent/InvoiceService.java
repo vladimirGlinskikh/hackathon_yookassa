@@ -8,6 +8,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import ru.kassir.perepiska.domain.InvoiceCalculator;
@@ -109,20 +110,24 @@ public class InvoiceService {
         if (conversation.issueAttemptedThisTurn()) {
             return new IssueResult(false, conversation.issueMessageThisTurn(), null);
         }
+        String paidId = newPaidId();
         YooKassaPort.InvoiceView view;
         try {
             view = port.createInvoice(draft);
         } catch (RuntimeException ex) {
             if (invoiceForbidden(ex)) {
-                return paymentInsteadOfInvoice(conversation, draft, force, ex);
+                return paymentInsteadOfInvoice(conversation, draft, force, ex, paidId);
             }
             return failed(conversation, "Счёт не создан. " + ex.getMessage());
         }
-        IssuedInvoice saved = save("INVOICE", draft.customerDisplay(), draft.customerNormalized(), view.id(),
-                view.amount(), view.currency(), view.description(), view.url(), view.status(), view.paymentStatus(),
-                force && !conversation.duplicates().isEmpty(), linesText(draft));
+        IssuedInvoice saved = save(paidId, "INVOICE", draft.customerDisplay(), draft.customerNormalized(), view.id(),
+                view.amount(), view.currency(), view.description(), customerPayUrl(paidId, view.url()), view.status(),
+                view.paymentStatus(), force && !conversation.duplicates().isEmpty(), linesText(draft));
         conversation.issued(saved, draft.fingerprint());
-        return new IssueResult(true, ReplyText.issued(view, port.supportsLocalPay()), view);
+        YooKassaPort.InvoiceView publicView = new YooKassaPort.InvoiceView(
+                view.id(), view.status(), saved.url(), view.amount(), view.currency(), view.description(),
+                view.paymentStatus());
+        return new IssueResult(true, ReplyText.issued(publicView, port.supportsLocalPay()), publicView);
     }
 
     /**
@@ -130,20 +135,24 @@ public class InvoiceService {
      * «Transaction forbidden». Ссылка на оплату той же суммы всё равно нужна продавцу.
      */
     private IssueResult paymentInsteadOfInvoice(ConversationBook.Conversation conversation, InvoiceDraft draft,
-                                                 boolean force, RuntimeException invoiceError) {
+                                                 boolean force, RuntimeException invoiceError, String paidId) {
         YooKassaPort.PaymentView payment;
         try {
             payment = port.createPayment(draft.amount(), draft.currency(), draft.description());
         } catch (RuntimeException payError) {
             return failed(conversation, paymentRefusal(payError));
         }
-        IssuedInvoice saved = save("PAYMENT", draft.customerDisplay(), draft.customerNormalized(), payment.id(),
-                payment.amount(), payment.currency(), payment.description(), payment.confirmationUrl(),
+        IssuedInvoice saved = save(paidId, "PAYMENT", draft.customerDisplay(), draft.customerNormalized(), payment.id(),
+                payment.amount(), payment.currency(), payment.description(),
+                customerPayUrl(paidId, payment.confirmationUrl()),
                 payment.status(), payment.status(), force && !conversation.duplicates().isEmpty(), linesText(draft));
         conversation.issued(saved, draft.fingerprint());
+        YooKassaPort.PaymentView publicPay = new YooKassaPort.PaymentView(
+                payment.id(), payment.status(), payment.amount(), payment.currency(), payment.description(),
+                saved.url(), payment.createdAt());
         String message = "ЮKassa счёт не выставила: " + invoiceError.getMessage()
                 + "\nВместо страницы счёта создана ссылка на оплату той же суммы. Корзина и срок на ней не появятся.\n"
-                + ReplyText.paymentLink(payment, port.supportsLocalPay());
+                + ReplyText.paymentLink(publicPay, port.supportsLocalPay());
         return new IssueResult(true, message, null);
     }
 
@@ -180,19 +189,7 @@ public class InvoiceService {
     public List<IssuedInvoice> refresh(String customerQuery) {
         List<IssuedInvoice> rows = select(customerQuery);
         for (IssuedInvoice row : rows) {
-            try {
-                if ("INVOICE".equals(row.kind())) {
-                    YooKassaPort.InvoiceView fresh = port.getInvoice(row.externalId());
-                    String status = fresh.paymentStatus() != null && "succeeded".equals(fresh.paymentStatus())
-                            ? "succeeded" : fresh.status();
-                    ledger.updateStatus(row.externalId(), status, fresh.paymentStatus());
-                } else if ("PAYMENT".equals(row.kind())) {
-                    YooKassaPort.PaymentView fresh = port.getPayment(row.externalId());
-                    ledger.updateStatus(row.externalId(), fresh.status(), fresh.status());
-                }
-            } catch (RuntimeException ignored) {
-                // Статус в журнале остаётся прежним, продавец видит последнюю известную цифру.
-            }
+            refreshOne(row);
         }
         return select(customerQuery);
     }
@@ -239,11 +236,16 @@ public class InvoiceService {
         if (!armed) {
             return "Ссылку не создал: нужно явное подтверждение.";
         }
+        String paidId = newPaidId();
         YooKassaPort.PaymentView view = port.createPayment(amount, portCurrency(), description);
-        IssuedInvoice saved = save("PAYMENT", "", "", view.id(), view.amount(), view.currency(),
-                view.description(), view.confirmationUrl(), view.status(), view.status(), false, "");
+        IssuedInvoice saved = save(paidId, "PAYMENT", "", "", view.id(), view.amount(), view.currency(),
+                view.description(), customerPayUrl(paidId, view.confirmationUrl()), view.status(), view.status(),
+                false, "");
         book.open(conversationId).issued(saved, "payment|" + view.id());
-        return ReplyText.paymentLink(view, port.supportsLocalPay());
+        YooKassaPort.PaymentView publicPay = new YooKassaPort.PaymentView(
+                view.id(), view.status(), view.amount(), view.currency(), view.description(), saved.url(),
+                view.createdAt());
+        return ReplyText.paymentLink(publicPay, port.supportsLocalPay());
     }
 
     private List<IssuedInvoice> select(String customerQuery) {
@@ -266,10 +268,117 @@ public class InvoiceService {
         return found;
     }
 
-    private IssuedInvoice save(String kind, String customer, String normalized, String externalId, BigDecimal amount,
-                               String currency, String description, String url, String status, String paymentStatus,
-                               boolean overridden, String linesText) {
-        IssuedInvoice invoice = new IssuedInvoice(UUID.randomUUID().toString(), externalId, kind, customer, normalized,
+    public Optional<IssuedInvoice> findIssued(String id) {
+        if (id == null || id.isBlank()) {
+            return Optional.empty();
+        }
+        return ledger.findById(id).or(() -> ledger.findByExternalId(id));
+    }
+
+    public Optional<IssuedInvoice> paidInfo(String id) {
+        Optional<IssuedInvoice> row = findIssued(id);
+        row.ifPresent(this::refreshOne);
+        return findIssued(id);
+    }
+
+    private void refreshOne(IssuedInvoice row) {
+        try {
+            if ("INVOICE".equals(row.kind())) {
+                YooKassaPort.InvoiceView fresh = port.getInvoice(row.externalId());
+                String status = paid(fresh.status(), fresh.paymentStatus()) ? "succeeded" : fresh.status();
+                ledger.updateStatus(row.externalId(), status, fresh.paymentStatus());
+                if (paid(status, fresh.paymentStatus())) {
+                    return;
+                }
+            } else if ("PAYMENT".equals(row.kind())) {
+                YooKassaPort.PaymentView fresh = port.getPayment(row.externalId());
+                ledger.updateStatus(row.externalId(), fresh.status(), fresh.status());
+                if (paid(fresh.status())) {
+                    return;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Статус в журнале остаётся прежним, ниже сверка со списком платежей.
+        }
+        matchSucceededPayment(row);
+    }
+
+    private void matchSucceededPayment(IssuedInvoice row) {
+        try {
+            ZonedDateTime start = LocalDate.now(clock.withZone(zone)).atStartOfDay(zone);
+            for (YooKassaPort.PaymentView payment : port.listPayments(start.toInstant(), start.plusDays(1).toInstant())) {
+                if (!paid(payment.status())) {
+                    continue;
+                }
+                boolean sameId = row.externalId().equals(payment.id());
+                boolean sameAmount = payment.amount().compareTo(row.amount()) == 0;
+                boolean sameDescription = payment.description() != null && payment.description().equals(row.description());
+                if (sameId || (sameAmount && sameDescription)) {
+                    ledger.updateStatus(row.externalId(), "succeeded", payment.status());
+                    return;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Список платежей недоступен, ход не блокируется.
+        }
+    }
+
+    public static boolean paid(String... statuses) {
+        for (String status : statuses) {
+            if ("succeeded".equals(status) || "waiting_for_capture".equals(status)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public String checkoutUrl(IssuedInvoice row) {
+        if (port.supportsLocalPay()) {
+            return row.url();
+        }
+        try {
+            if ("INVOICE".equals(row.kind())) {
+                String url = port.getInvoice(row.externalId()).url();
+                if (url != null && !url.isBlank()) {
+                    return url;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Счёт могли заменить ссылкой на платёж.
+        }
+        try {
+            String url = port.getPayment(row.externalId()).confirmationUrl();
+            if (url != null && !url.isBlank()) {
+                return url;
+            }
+        } catch (RuntimeException ignored) {
+            // Оставим сохранённую ссылку.
+        }
+        return row.url();
+    }
+
+    private String customerPayUrl(String localId, String fallbackUrl) {
+        if (port.supportsLocalPay()) {
+            return fallbackUrl;
+        }
+        String origin = TurnContext.origin();
+        if (origin == null || origin.isBlank() || localId == null || localId.isBlank()) {
+            return fallbackUrl;
+        }
+        return origin.replaceAll("/$", "") + "/pay/" + localId;
+    }
+
+    private static String newPaidId() {
+        String paidId = UUID.randomUUID().toString();
+        TurnContext.setPaidId(paidId);
+        return paidId;
+    }
+
+    private IssuedInvoice save(String localId, String kind, String customer, String normalized, String externalId,
+                               BigDecimal amount, String currency, String description, String url, String status,
+                               String paymentStatus, boolean overridden, String linesText) {
+        String id = localId == null || localId.isBlank() ? UUID.randomUUID().toString() : localId;
+        IssuedInvoice invoice = new IssuedInvoice(id, externalId, kind, customer, normalized,
                 amount, currency, description, url, status, paymentStatus, Instant.now(clock), overridden, linesText);
         ledger.save(invoice);
         return invoice;

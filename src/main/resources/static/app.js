@@ -19,6 +19,7 @@ document.querySelector("#override").addEventListener("click", () => send("Всё
 document.querySelector("#cancel").addEventListener("click", () => send("Отмена"));
 
 loadShop();
+showPaidBanner();
 
 async function loadShop() {
     const shop = await fetch("/api/shop").then((response) => response.json());
@@ -83,6 +84,41 @@ function renderInvoice(invoice) {
     document.querySelector("#invoice-body").innerHTML = "<p>" + escapeHtml(invoice.id) + " · " + escapeHtml(state)
         + "</p><p class=\"sum\">" + escapeHtml(invoice.amount) + "</p><a class=\"link\" href=\""
         + escapeHtml(invoice.url) + "\">Открыть ссылку для покупателя</a>";
+}
+
+async function showPaidBanner() {
+    const params = new URLSearchParams(location.search);
+    let paidId = params.get("paid") || sessionStorage.getItem("kassir-paid");
+    if (params.get("paid")) {
+        sessionStorage.setItem("kassir-paid", params.get("paid"));
+        history.replaceState({}, "", "/");
+        paidId = params.get("paid");
+    }
+    if (!paidId) {
+        return;
+    }
+    const banner = document.querySelector("#paid-banner");
+    banner.hidden = false;
+    banner.textContent = "Проверяю оплату…";
+    for (let attempt = 0; attempt < 12; attempt++) {
+        try {
+            const data = await fetch("/api/paid/" + encodeURIComponent(paidId)).then((response) => response.json());
+            if (data.paid) {
+                banner.textContent = "Оплата прошла успешно" + (data.amount ? ": " + data.amount : ".");
+                sessionStorage.removeItem("kassir-paid");
+                return;
+            }
+            if (data.status === "missing") {
+                banner.textContent = "Не нашёл этот платёж. Если оплата прошла, спросите статус в переписке.";
+                return;
+            }
+        } catch (error) {
+            banner.textContent = "Не удалось проверить оплату. Спросите статус в переписке.";
+            return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    banner.textContent = "Оплата ещё не подтверждена. Если вы уже заплатили, спросите статус в переписке.";
 }
 
 function escapeHtml(value) {

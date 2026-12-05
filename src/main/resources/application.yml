@@ -1,5 +1,6 @@
 server:
   port: ${PORT:8080}
+  forward-headers-strategy: framework
 
 spring:
   application:
@@ -53,3 +54,4 @@ kassir:
   timezone: ${SHOP_TIMEZONE:Europe/Moscow}
   currency: RUB
   yookassa-mode: ${YOOKASSA_MODE:demo}
+  public-url: ${KASSIR_PUBLIC_URL:}

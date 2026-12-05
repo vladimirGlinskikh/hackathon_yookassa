@@ -25,6 +25,11 @@ public final class MemoryInvoiceLedger implements InvoiceLedger {
     }
 
     @Override
+    public Optional<IssuedInvoice> findById(String id) {
+        return rows.stream().filter(row -> row.id().equals(id)).findFirst();
+    }
+
+    @Override
     public Optional<IssuedInvoice> findByExternalId(String externalId) {
         return rows.stream().filter(row -> row.externalId().equals(externalId)).findFirst();
     }

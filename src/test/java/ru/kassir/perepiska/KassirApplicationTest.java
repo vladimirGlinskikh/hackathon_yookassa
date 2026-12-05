@@ -50,6 +50,34 @@ class KassirApplicationTest {
         assertTrue(draft.body().contains("Марина Иванова"));
         assertTrue(draft.body().contains("get_payments"));
         assertTrue(draft.body().contains("800"));
+
+        String conversationId = draft.body().replaceAll("(?s).*\"conversationId\":\"([^\"]+)\".*", "$1");
+        HttpRequest confirm = HttpRequest.newBuilder(URI.create(url("/api/chat")))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"conversationId\":\"" + conversationId + "\",\"message\":\"Подтверждаю, выставляй счёт\"}"))
+                .build();
+        HttpResponse<String> issued = http.send(confirm, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, issued.statusCode());
+        String payUrl = issued.body().replaceAll("(?s).*(/pay/demo-[^\"]+).*", "$1");
+        assertTrue(payUrl.startsWith("/pay/demo-"), issued.body());
+        String invoiceId = payUrl.substring("/pay/".length());
+
+        HttpClient redirects = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build();
+        HttpResponse<String> afterPay = redirects.send(
+                HttpRequest.newBuilder(URI.create(url("/pay/" + invoiceId)))
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, afterPay.statusCode());
+        assertTrue(afterPay.uri().toString().contains("paid=" + invoiceId), afterPay.uri().toString());
+        assertTrue(afterPay.body().contains("paid-banner"), afterPay.body());
+
+        HttpResponse<String> status = http.send(HttpRequest.newBuilder(URI.create(url("/api/paid/" + invoiceId))).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, status.statusCode());
+        assertTrue(status.body().contains("\"paid\":true"), status.body());
+        assertTrue(status.body().contains("succeeded"), status.body());
     }
 
     private String url(String path) {

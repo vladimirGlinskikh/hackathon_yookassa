@@ -14,6 +14,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import ru.kassir.perepiska.agent.ToolTrace;
+import ru.kassir.perepiska.agent.TurnContext;
 import ru.kassir.perepiska.domain.DueDateResolver;
 import ru.kassir.perepiska.domain.InvoiceDraft;
 import ru.kassir.perepiska.domain.MoneyText;
@@ -53,6 +54,7 @@ public final class McpYooKassaPort implements YooKassaPort {
         args.put("expires_at", DueDateResolver.isoUtc(draft.expiresAt()));
         args.put("cart", cart);
         args.put("description", draft.description());
+        putReturnUrl(args);
         JsonNode node = call("create_invoice", args);
         return invoice(node);
     }
@@ -67,6 +69,7 @@ public final class McpYooKassaPort implements YooKassaPort {
         Map<String, Object> args = new LinkedHashMap<>();
         args.put("amount", YooKassaPort.amount(amount, currency));
         args.put("description", description);
+        putReturnUrl(args);
         return payment(call("create_payment", args), Instant.now());
     }
 
@@ -108,6 +111,15 @@ public final class McpYooKassaPort implements YooKassaPort {
         }
         trace.add("get_refunds", "mcp", "Возвратов в ответе: " + views.size());
         return views;
+    }
+
+    private static void putReturnUrl(Map<String, Object> args) {
+        String origin = TurnContext.origin();
+        String paidId = TurnContext.paidId();
+        if (origin == null || origin.isBlank() || paidId == null || paidId.isBlank()) {
+            return;
+        }
+        args.put("return_url", origin.replaceAll("/$", "") + "/paid/" + paidId);
     }
 
     private JsonNode call(String name, Map<String, Object> arguments) {
