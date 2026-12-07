@@ -34,6 +34,16 @@ body {
 
 header { grid-column: 1 / -1; }
 
+.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+
+.slides { max-width: 1100px; margin: 0 auto; padding: 28px 20px 48px; }
+
+.slides figure { margin: 18px 0 28px; }
+
+.slides img { width: 100%; height: auto; border-radius: 16px; display: block; }
+
+.slides figcaption { color: var(--muted); margin-top: 8px; }
+
 h1, h2 { font-family: Palatino, "Palatino Linotype", Georgia, serif; font-weight: 600; margin: 0 0 8px; }
 
 h1 { font-size: 40px; }
